@@ -73,10 +73,6 @@ pred["grades"], pred["uncertainty"], pred["confident"], pred["perplexity"]
 Tables are tab-separated (`.tsv`): open them in Excel with File → Open, in R with `read.delim()`, in Python with
 `pandas.read_csv(file, sep="\t")`. Every results folder has a `README.txt` describing the run and every column.
 
-The **per-protein perplexity** (column `PER-PROTEIN PERPLEXITY`) is the exponential of the mean negative
-log-likelihood that the model assigns to the grades it predicts, over the whole protein: 1 means the model is fully
-confident in every grade, 9 means it has no information (uniform over the 9 grades).
-
 **Sequences** (`consurf_ai_results/<name>/`)
 
 | File | Content |
