@@ -73,7 +73,8 @@ class ConSurfAI:
     def predict(self, sequence):
         """Returns a dict of numpy arrays (one value per residue):
         grades (1-9), probs (L x 9), uncertainty (raw, 0-8, lower = better),
-        uncertainty_rounded, confident (rounded uncertainty < 2)."""
+        uncertainty_rounded, confident (rounded uncertainty < 2); plus perplexity (one float for the protein):
+        exp of the mean negative log-likelihood of the predicted grades (1 = fully certain ... 9 = uniform)."""
         sequence = sequence.strip().upper()
         if not sequence:
             raise ValueError("Empty sequence.")
@@ -86,10 +87,13 @@ class ConSurfAI:
         mask = torch.ones(1, len(sequence), dtype=torch.bool, device=self.device)
         logits, unc = self.net(hidden.unsqueeze(0), mask)
         probs = F.softmax(logits[0].float(), dim=-1)
+        # per-protein perplexity: exp(mean over residues of -log p(predicted grade))
+        perplexity = torch.exp(-F.log_softmax(logits[0].float(), dim=-1).max(dim=-1).values.mean())
         unc = unc[0].float()
         unc_rounded = torch.floor(unc + 0.5).clamp(0, 8).int()
         return {"grades": (probs.argmax(dim=-1) + 1).cpu().numpy(),
                 "probs": probs.cpu().numpy(),
                 "uncertainty": unc.cpu().numpy(),
                 "uncertainty_rounded": unc_rounded.cpu().numpy(),
-                "confident": (unc_rounded < 2).cpu().numpy()}
+                "confident": (unc_rounded < 2).cpu().numpy(),
+                "perplexity": float(perplexity)}

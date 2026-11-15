@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from .model import MAX_LEN
-from .outputs import COLUMN_HELP, write_readme
+from .outputs import COLUMN_HELP, PERPLEXITY, write_readme
 
 ALLOWED_AA = set("ACDEFGHIKLMNPQRSTVWYXUOBZ")
 
@@ -84,6 +84,7 @@ def sequence_grades_table(rec, pred):
         "SEQ_ID": rec["id"],
         "POS": np.arange(1, len(seq) + 1),
         "AA": list(seq),
+        PERPLEXITY: round(pred["perplexity"], 3),
         "GRADE": pred["grades"].astype(int),
         "UNCERTAINTY_RAW": np.round(pred["uncertainty"], 3),
         "UNCERTAINTY": pred["uncertainty_rounded"].astype(int),
@@ -100,6 +101,7 @@ def _summary_row(rec, df=None):
     if df is not None:
         row.update({"N_UNCERTAIN": int((~df.CONFIDENT).sum()),
                     "FRACTION_UNCERTAIN": round(float((~df.CONFIDENT).mean()), 3),
+                    PERPLEXITY: float(df[PERPLEXITY].iloc[0]),
                     "MEAN_GRADE": round(float(df.GRADE.mean()), 2)})
         counts = df.GRADE.value_counts()
         row.update({f"N_GRADE_{g}": int(counts.get(g, 0)) for g in range(1, 10)})
@@ -123,21 +125,25 @@ def write_sequence_outputs(out_dir, job, source, records, tables):
     files = []
     p = os.path.join(out_dir, f"{job}_ConSurf-AI_summary.tsv")
     summary.to_csv(p, sep="\t", index=False)
-    files.append((p, "one row per input sequence: status, length, uncertain residues, grade counts, sequence"))
+    files.append((p, "one row per input sequence: status, length, uncertain residues, perplexity, grade counts, "
+                     "sequence"))
     all_cols = []
     if tables:
         all_res = pd.concat(tables.values(), ignore_index=True)
         all_cols = list(all_res.columns)
         p = os.path.join(out_dir, f"{job}_ConSurf-AI_all_residues.tsv")
         all_res.to_csv(p, sep="\t", index=False)
-        files.append((p, "one row per residue of every sequence (grade, uncertainty, probabilities)"))
+        files.append((p, "one row per residue of every sequence (perplexity, grade, uncertainty, probabilities)"))
         p = os.path.join(out_dir, f"{job}_ConSurf-AI_grade_strings.fasta")
         with open(p, "w") as f:
             for sid, df in tables.items():
-                f.write(f">{sid} sequence\n{''.join(df.AA)}\n>{sid} grades\n{''.join(map(str, df.GRADE))}\n"
+                f.write(f">{sid} sequence\n{''.join(df.AA)}\n"
+                        f">{sid} grades per-protein_perplexity={df[PERPLEXITY].iloc[0]:.3f}\n"
+                        f"{''.join(map(str, df.GRADE))}\n"
                         f">{sid} uncertainty\n{''.join(map(str, df.UNCERTAINTY))}\n")
         files.append((p, "per sequence: the sequence, its grades and its rounded uncertainties as aligned strings "
-                         "(one character per residue; uncertainty >= 2 = uncertain)"))
+                         "(one character per residue; uncertainty >= 2 = uncertain); the header of the grades "
+                         "record gives the per-protein perplexity"))
         for sid, df in tables.items():
             df.to_csv(os.path.join(out_dir, "per_sequence", f"{sid}_ConSurf-AI_grades.tsv"), sep="\t", index=False)
         files.append(("per_sequence/", "the per-residue table, one file per sequence (<SEQ_ID>_ConSurf-AI_grades.tsv)"))

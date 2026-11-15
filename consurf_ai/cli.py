@@ -20,6 +20,7 @@ _FASTA_EXT = (".fa", ".fasta", ".faa", ".fas", ".fa.gz", ".fasta.gz", ".faa.gz")
 def run_sequences(model, raw_records, out_root, job, source, verbose=True):
     """Predicts every sequence; writes <out_root>/<job>/ (summary, all residues, grade strings, per_sequence/,
     README.txt). Returns the output folder."""
+    from .outputs import PERPLEXITY
     from .sequences import prepare_sequences, sequence_grades_table, write_sequence_outputs
     records = prepare_sequences(raw_records)
     if not records:
@@ -32,7 +33,8 @@ def run_sequences(model, raw_records, out_root, job, source, verbose=True):
         except Exception as e:                        # keep going (e.g. out of memory on a long sequence)
             r["status"] = f"error: {type(e).__name__}: {str(e)[:150]}"
         if verbose:
-            print(f"   {i}/{len(todo)} {r['id']} ({len(r['sequence'])} residues): {r['status']} "
+            ppl = f", perplexity {tables[r['id']][PERPLEXITY].iloc[0]:.3f}" if r["id"] in tables else ""
+            print(f"   {i}/{len(todo)} {r['id']} ({len(r['sequence'])} residues{ppl}): {r['status']} "
                   f"[{time.time() - t0:.0f} s]")
     out_dir = os.path.join(out_root, job)
     summary, written = write_sequence_outputs(out_dir, job, source, records, tables)
@@ -49,7 +51,7 @@ def run_sequences(model, raw_records, out_root, job, source, verbose=True):
 
 def run_structure(model, query, chains, out_root, verbose=True):
     """Predicts the chain(s) of a structure; writes <out_root>/<label>_<chain>/ per chain. Returns the folders."""
-    from .outputs import grades_table, write_structure_outputs
+    from .outputs import PERPLEXITY, grades_table, write_structure_outputs
     from .sequences import safe_name
     from .structure import chain_residues, load_structure, protein_chains, resolve_input
 
@@ -75,7 +77,8 @@ def run_structure(model, query, chains, out_root, verbose=True):
         written = write_structure_outputs(df, files, st, chain, out_dir, base, source)
         out_dirs.append(out_dir)
         if verbose:
-            print(f"{source} chain {chain}: {len(seq)} residues, {(~df.CONFIDENT).sum()} uncertain. "
+            print(f"{source} chain {chain}: {len(seq)} residues, {(~df.CONFIDENT).sum()} uncertain, "
+                  f"per-protein perplexity {df[PERPLEXITY].iloc[0]:.3f}. "
                   f"Files written to {out_dir}:")
             for p in written:
                 print("   " + os.path.basename(p))

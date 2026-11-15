@@ -65,7 +65,7 @@ from consurf_ai import ConSurfAI
 
 model = ConSurfAI()                      # loads ESM2-3B + ConSurf-AI once
 pred = model.predict("VLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTTKTYFPHF")
-pred["grades"], pred["uncertainty"], pred["confident"]
+pred["grades"], pred["uncertainty"], pred["confident"], pred["perplexity"]
 ```
 
 ## Output files
@@ -73,20 +73,24 @@ pred["grades"], pred["uncertainty"], pred["confident"]
 Tables are tab-separated (`.tsv`): open them in Excel with File → Open, in R with `read.delim()`, in Python with
 `pandas.read_csv(file, sep="\t")`. Every results folder has a `README.txt` describing the run and every column.
 
+The **per-protein perplexity** (column `PER-PROTEIN PERPLEXITY`) is the exponential of the mean negative
+log-likelihood that the model assigns to the grades it predicts, over the whole protein: 1 means the model is fully
+confident in every grade, 9 means it has no information (uniform over the 9 grades).
+
 **Sequences** (`consurf_ai_results/<name>/`)
 
 | File | Content |
 |---|---|
-| `*_summary.tsv` | One row per input sequence: ID, FASTA header, length, status (ok / skipped / error), changes made to the sequence, number and fraction of uncertain residues, mean grade, number of residues in each grade, sequence |
-| `*_all_residues.tsv` | **All predictions together**, one row per residue of every sequence: sequence ID, position, amino acid, **grade (1–9)**, **uncertainty** (raw 0–8 and rounded; lower = better), confidence flag (rounded uncertainty < 2), probability of each grade |
-| `*_grade_strings.fasta` | For each sequence: the sequence, its grades and its rounded uncertainties as three aligned FASTA records |
+| `*_summary.tsv` | One row per input sequence: ID, FASTA header, length, status (ok / skipped / error), changes made to the sequence, number and fraction of uncertain residues, **per-protein perplexity**, mean grade, number of residues in each grade, sequence |
+| `*_all_residues.tsv` | **All predictions together**, one row per residue of every sequence: sequence ID, position, amino acid, **per-protein perplexity**, **grade (1–9)**, **uncertainty** (raw 0–8 and rounded; lower = better), confidence flag (rounded uncertainty < 2), probability of each grade |
+| `*_grade_strings.fasta` | For each sequence: the sequence, its grades and its rounded uncertainties as three aligned FASTA records (the grades header gives the per-protein perplexity) |
 | `per_sequence/*_grades.tsv` | The per-residue table, one file per sequence |
 
 **Structures** (`consurf_ai_results/<structure>_<chain>/`)
 
 | File | Content |
 |---|---|
-| `*_grades.tsv` | One row per residue: chain numbering, amino acid, grade, uncertainty, confidence flag, probability of each grade |
+| `*_grades.tsv` | One row per residue: chain numbering, amino acid, per-protein perplexity, grade, uncertainty, confidence flag, probability of each grade |
 | `*_structure.pdb` / `.cif` | The input structure file, unchanged except for the **B-factor** column, which holds the grade on the query chain (0 elsewhere) |
 | `*_pymol.pml` / `*_chimerax.cxc` | Scripts that colour the structure with the ConSurf colours (open them next to the structure file) |
 

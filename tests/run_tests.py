@@ -9,11 +9,13 @@ Usage (from the repository folder, in the consurf-ai environment):
     python tests/run_tests.py --device cpu
 
 The first run downloads ESM2-3B (~11 GB). Grades must be identical; uncertainties and probabilities may differ
-slightly between machines (GPU vs CPU arithmetic), so differences up to --tolerance (default 0.01) are accepted.
+slightly between machines (GPU vs CPU arithmetic), so differences up to --tolerance (default 0.01) are accepted
+(also for the per-protein perplexity).
 """
 import argparse
 import filecmp
 import os
+import re
 import shutil
 import sys
 
@@ -28,7 +30,8 @@ STRUCTURE_FILE = os.path.join(INPUT, "4HHB.cif")
 STRUCTURE_CHAIN = "A"
 FASTA_FILE = os.path.join(INPUT, "dihydrofolate_reductases.fasta")
 FASTA_JOB = "dihydrofolate_reductases"
-NUMERIC = ["UNCERTAINTY_RAW"] + [f"P_GRADE_{g}" for g in range(1, 10)]
+PERPLEXITY = "PER-PROTEIN PERPLEXITY"
+NUMERIC = ["UNCERTAINTY_RAW", PERPLEXITY] + [f"P_GRADE_{g}" for g in range(1, 10)]
 
 
 def compare_tables(expected_path, produced_path, keys, tol, label):
@@ -61,10 +64,10 @@ def compare_tables(expected_path, produced_path, keys, tol, label):
     if max_num > tol:
         ok = False
         worst = numeric.max().sort_values(ascending=False)
-        lines.append(f"  ✗ {label}: uncertainties/probabilities differ by up to {max_num:.4f} (tolerance {tol}); "
+        lines.append(f"  ✗ {label}: uncertainties/perplexity/probabilities differ by up to {max_num:.4f} (tolerance {tol}); "
                      f"largest in {', '.join(worst.index[:3])}")
     else:
-        lines.append(f"  ✓ {label}: uncertainties and probabilities within {tol} (max difference {max_num:.4f})")
+        lines.append(f"  ✓ {label}: uncertainties, perplexity and probabilities within {tol} (max difference {max_num:.4f})")
     return ok, lines
 
 
@@ -79,6 +82,39 @@ def compare_bfactors(expected_cif, produced_cif, label):
     return False, [f"  ✗ {label}: B-factor (grade) differs for {n} atom(s)"]
 
 
+def compare_summary(expected_path, produced_path, tol, label):
+    """Everything identical except the perplexity, which may differ by up to tol."""
+    exp = pd.read_csv(expected_path, sep="\t", dtype=str, keep_default_na=False)
+    got = pd.read_csv(produced_path, sep="\t", dtype=str, keep_default_na=False)
+    if list(exp.columns) != list(got.columns) or len(exp) != len(got):
+        return False, [f"  ✗ {label}: different columns or number of rows"]
+    other = [c for c in exp.columns if c != PERPLEXITY]
+    bad = [c for c in other if not exp[c].equals(got[c])]
+    e = pd.to_numeric(exp[PERPLEXITY], errors="coerce")
+    g = pd.to_numeric(got[PERPLEXITY], errors="coerce")
+    d = float((e - g).abs().max()) if e.notna().any() else 0.0
+    if bad or e.isna().ne(g.isna()).any() or d > tol:
+        return False, [f"  ✗ {label}: differs in {', '.join(bad) or PERPLEXITY}"
+                       + (f" (perplexity up to {d:.4f}, tolerance {tol})" if d > tol else "")]
+    return True, [f"  ✓ {label}: identical (perplexity within {tol}, max difference {d:.4f})"]
+
+
+def compare_grade_strings(expected_path, produced_path, tol, label):
+    """Identical lines, except the per-protein perplexity in the grades headers (within tol)."""
+    def split(path):
+        with open(path) as f:
+            lines = f.read().splitlines()
+        vals = [float(m.group(1)) if (m := re.search(r"perplexity=([\d.]+)", ln)) else None for ln in lines]
+        return [re.sub(r"perplexity=[\d.]+", "perplexity=", ln) for ln in lines], vals
+    (el, ev), (gl, gv) = split(expected_path), split(produced_path)
+    if el != gl or [v is None for v in ev] != [v is None for v in gv]:
+        return False, [f"  ✗ {label}: differs from the expected file"]
+    d = max((abs(a - b) for a, b in zip(ev, gv) if a is not None), default=0.0)
+    if d > tol:
+        return False, [f"  ✗ {label}: perplexity differs by up to {d:.4f} (tolerance {tol})"]
+    return True, [f"  ✓ {label}: identical (perplexity within {tol}, max difference {d:.4f})"]
+
+
 def compare_texts(expected_dir, produced_dir, names, label):
     bad = [n for n in names if not filecmp.cmp(os.path.join(expected_dir, n), os.path.join(produced_dir, n), shallow=False)]
     if bad:
@@ -90,7 +126,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--device", help="cuda, mps or cpu (default: best available)")
     ap.add_argument("--tolerance", type=float, default=0.01,
-                    help="accepted difference in uncertainties and probabilities (default 0.01)")
+                    help="accepted difference in uncertainties, perplexities and probabilities (default 0.01)")
     ap.add_argument("--out", default=os.path.join(HERE, "output"), help="where to write the produced results")
     ap.add_argument("--update-expected", action="store_true",
                     help="(maintainers) overwrite tests/expected/ with the results of this run")
@@ -137,8 +173,10 @@ def main():
     for ok, lines in (
         compare_tables(os.path.join(q_exp, f"{q_base}_all_residues.tsv"), os.path.join(q_dir, f"{q_base}_all_residues.tsv"),
                        ["SEQ_ID", "POS"], args.tolerance, "all-residues table"),
-        compare_texts(q_exp, q_dir, [f"{q_base}_grade_strings.fasta"], "grade strings"),
-        compare_texts(q_exp, q_dir, [f"{q_base}_summary.tsv"], "summary table"),   # derived from grades only
+        compare_grade_strings(os.path.join(q_exp, f"{q_base}_grade_strings.fasta"),
+                              os.path.join(q_dir, f"{q_base}_grade_strings.fasta"), args.tolerance, "grade strings"),
+        compare_summary(os.path.join(q_exp, f"{q_base}_summary.tsv"), os.path.join(q_dir, f"{q_base}_summary.tsv"),
+                        args.tolerance, "summary table"),
     ):
         results.append(ok)
         print("\n".join(lines))

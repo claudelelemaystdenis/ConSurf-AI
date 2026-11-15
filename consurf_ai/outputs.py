@@ -11,6 +11,7 @@ from .structure import cif_with_bfactors, pdb_with_bfactors, query_subchains
 CONSURF_COLORS = {1: "#10C8D1", 2: "#8CFFFF", 3: "#D7FFFF", 4: "#EAFFFF", 5: "#FFFFFF",
                   6: "#FCEDF4", 7: "#FAC9DE", 8: "#F07DAB", 9: "#A02560"}
 LOWCONF_COLOR = "#FFFF96"
+PERPLEXITY = "PER-PROTEIN PERPLEXITY"      # column name (same value on every row of a protein)
 
 # Description of every column, written to README.txt next to the tables (the tables have no comment lines,
 # so they open cleanly in Excel, R and pandas).
@@ -21,6 +22,8 @@ COLUMN_HELP = {
     "RESIDUE_NUMBER": "residue number in the structure file (with insertion code, if any)",
     "RESNAME": "residue name (three-letter code)",
     "AA": "amino acid (one-letter code)",
+    PERPLEXITY: "exp of the mean negative log-likelihood the model assigns to the grades it predicts, over "
+                "the whole protein (same value on every row; 1 = fully confident ... 9 = no information)",
     "GRADE": "ConSurf-AI conservation grade: 1 = most variable ... 9 = most conserved",
     "UNCERTAINTY_RAW": "predicted uncertainty of the grade, 0-8 (lower = better)",
     "UNCERTAINTY": "UNCERTAINTY_RAW rounded to the nearest integer",
@@ -73,6 +76,7 @@ def grades_table(pred, residues, chain):
         "RESIDUE_NUMBER": [r["key"] for r in residues],
         "RESNAME": [r["resname"] for r in residues],
         "AA": [r["aa"] for r in residues],
+        PERPLEXITY: round(pred["perplexity"], 3),
         "GRADE": pred["grades"].astype(int),
         "UNCERTAINTY_RAW": np.round(pred["uncertainty"], 3),
         "UNCERTAINTY": pred["uncertainty_rounded"].astype(int),
@@ -149,7 +153,7 @@ def write_structure_outputs(df, inputs, st, chain, out_dir, base, source):
         with open(p, "w") as f:
             f.write(fn(df, chain, struct_name))
         written.append(p)
-    desc = {".tsv": "per-residue grades and uncertainties (one row per residue)",
+    desc = {".tsv": "per-residue grades and uncertainties (one row per residue), per-protein perplexity",
             ".cif": f"input structure file; B-factor column = grade on chain {chain} (0 elsewhere)",
             ".pdb": f"input structure file (PDB format); B-factor column = grade on chain {chain} (0 elsewhere)",
             ".pml": "PyMOL script: ConSurf colouring (run next to the structure file)",
