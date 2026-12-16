@@ -1,12 +1,16 @@
 """Check a ConSurf-AI installation against reference predictions.
 
-Runs ConSurf-AI on the two test inputs and compares the results with the expected outputs in tests/expected/:
-  1. structure path: tests/input/4HHB.cif, chain A        -> tests/expected/4HHB_A/
-  2. sequence path:  tests/input/dihydrofolate_reductases.fasta -> tests/expected/dihydrofolate_reductases/
+Runs ConSurf-AI on the two test inputs and compares the results with the expected outputs in tests/expected/.
+There is one set of expected outputs per ESM2 precision (both produced on an NVIDIA A100 GPU):
+                                                          ESM2 in fp16 (default on GPUs)    ESM2 in fp32
+  1. structure path: tests/input/4HHB.cif, chain A       -> 4HHB_A/                         4HHB_A_fp32/
+  2. sequence path:  tests/input/dihydrofolate_reductases.fasta
+                                                          -> dihydrofolate_reductases/       dihydrofolate_reductases_fp32/
 
 Usage (from the repository folder, in the consurf-ai environment):
-    python tests/run_tests.py                 # best available device (GPU if there is one)
-    python tests/run_tests.py --device cpu
+    python tests/run_tests.py                     # default precision: fp16 on NVIDIA GPUs, fp32 on CPU / Apple GPUs
+    python tests/run_tests.py --esm2-dtype fp32   # the same test with ESM2 in fp32
+    python tests/run_tests.py --device cpu        # (fp32)
 
 The first run downloads ESM2-3B (~11 GB). Grades must be identical; uncertainties and probabilities may differ
 slightly between machines (GPU vs CPU arithmetic), so differences up to --tolerance (default 0.01) are accepted
@@ -125,6 +129,9 @@ def compare_texts(expected_dir, produced_dir, names, label):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--device", help="cuda, mps or cpu (default: best available)")
+    ap.add_argument("--esm2-dtype", choices=["auto", "fp32", "fp16"], default="auto",
+                    help="precision of ESM2 (default auto: fp16 on NVIDIA GPUs, fp32 on CPU and Apple GPUs); "
+                         "the results are compared with the expected outputs of that precision")
     ap.add_argument("--tolerance", type=float, default=0.01,
                     help="accepted difference in uncertainties, perplexities and probabilities (default 0.01)")
     ap.add_argument("--out", default=os.path.join(HERE, "output"), help="where to write the produced results")
@@ -137,9 +144,11 @@ def main():
     from consurf_ai.sequences import read_fasta
 
     shutil.rmtree(args.out, ignore_errors=True)
-    model = ConSurfAI(device=args.device)
+    model = ConSurfAI(device=args.device, esm_dtype=args.esm2_dtype)
     import torch
-    print(f"Device: {model.device} (ESM2 in {str(model.esm_dtype).replace('torch.', '')}), torch {torch.__version__}\n")
+    suffix = "_fp32" if model.esm_dtype == torch.float32 else ""      # expected outputs: <name>/ (fp16), <name>_fp32/
+    print(f"Device: {model.device} (ESM2 in {str(model.esm_dtype).replace('torch.', '')}), torch {torch.__version__}; "
+          f"expected outputs: tests/expected/*{suffix}/\n")
 
     print("Running the structure path (4HHB, chain A)...")
     s_dir = run_structure(model, STRUCTURE_FILE, [STRUCTURE_CHAIN], args.out, verbose=False)[0]
@@ -149,14 +158,14 @@ def main():
 
     if args.update_expected:
         for d in (s_dir, q_dir):
-            dest = os.path.join(EXPECTED, os.path.basename(d))
+            dest = os.path.join(EXPECTED, os.path.basename(d) + suffix)
             shutil.rmtree(dest, ignore_errors=True)
             shutil.copytree(d, dest)
         print(f"\nExpected outputs updated in {EXPECTED}")
         return 0
 
-    s_exp = os.path.join(EXPECTED, os.path.basename(s_dir))
-    q_exp = os.path.join(EXPECTED, os.path.basename(q_dir))
+    s_exp = os.path.join(EXPECTED, os.path.basename(s_dir) + suffix)
+    q_exp = os.path.join(EXPECTED, os.path.basename(q_dir) + suffix)
     s_base, q_base = f"4HHB_{STRUCTURE_CHAIN}_ConSurf-AI", f"{FASTA_JOB}_ConSurf-AI"
     results = []
     print("\n1. Structure path (4HHB, chain A)")
@@ -186,7 +195,7 @@ def main():
         print("✅ PASSED: your installation reproduces the reference predictions.")
         return 0
     print("❌ DIFFERENCES FOUND (see ✗ above). Small differences can come from different hardware or library "
-          "versions (e.g. a GPU running ESM2 in float16); different grades for many residues point to a problem "
+          "versions (e.g. a GPU other than the A100); different grades for many residues point to a problem "
           "with the installation.")
     return 1
 

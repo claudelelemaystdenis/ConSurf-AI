@@ -38,7 +38,22 @@ ESM2-3B (~11 GB) from Hugging Face into `~/.cache/huggingface`.
   pip command from [pytorch.org](https://pytorch.org/get-started/locally/).
 
 Without a GPU, ConSurf-AI runs on the CPU. It needs ~12 GB of RAM and is much slower (from several seconds to
-about a minute per protein, depending on the machine). On NVIDIA GPUs with less than 14 GB of memory, ESM2 runs in fp16.
+about a minute per protein, depending on the machine).
+
+**Precision.** On NVIDIA GPUs, ESM2 runs in fp16 by default: it is faster and needs half the GPU memory, with the
+**same accuracy** as fp32. On CPU and Apple GPUs, ESM2 runs in fp32. Choose with `--esm2-dtype {auto,fp32,fp16}`
+(Python: `ConSurfAI(esm_dtype="fp32")`). Only ESM2 changes precision: the ConSurf-AI network always runs in fp32.
+
+On the 1,855 proteins of the test set (628,157 residues), on an NVIDIA A100 (40 GB):
+
+| ESM2 precision | Speed | Peak GPU memory | Grade accuracy | Accuracy within ± 1 grade | Bin accuracy (1–3, 4–6, 7–9) | Grades identical to fp32 |
+|---|---|---|---|---|---|---|
+| fp32 | 6.3 proteins/s | 11.8 GB | 39.87% | 75.20% | 72.17% | – |
+| **fp16** (default) | **23.6 proteins/s (3.7×)** | **6.7 GB** | **39.87%** | **75.20%** | **72.16%** | **99.7%** |
+
+The few grades that differ change in both directions: fp32 is right and fp16 wrong for 423 residues, and the reverse
+for 430. fp32 was measured without TF32; with TF32 matmuls enabled (e.g. in NVIDIA's NGC containers), fp32 runs at
+20.6 proteins/s.
 
 ## Usage
 
@@ -51,6 +66,8 @@ consurf-ai --sequence MVLSPADKTNVKAAWGKVGAH --name my_protein  # a single sequen
 consurf-ai 4HHB --chain A                # PDB ID, fetched from RCSB
 consurf-ai P69905                        # UniProt accession, AlphaFold DB model
 consurf-ai my_model.cif --chain all      # local PDB / mmCIF file (.gz accepted)
+
+consurf-ai proteins.fasta --esm2-dtype fp32   # ESM2 in fp32 instead of the default (fp16 on NVIDIA GPUs)
 
 consurf-ai --help
 ```
@@ -96,11 +113,16 @@ residues are not filled in from SEQRES. Sequences and chains of up to 2000 resid
 ## Checking your installation
 
 ```bash
-python tests/run_tests.py            # add --device cpu to force the CPU
+python tests/run_tests.py                     # default precision (fp16 on NVIDIA GPUs, fp32 on CPU / Apple GPUs)
+python tests/run_tests.py --esm2-dtype fp32   # the same test with ESM2 in fp32
+python tests/run_tests.py --device cpu        # force the CPU (fp32)
 ```
 
 This runs ConSurf-AI on two inputs in [`tests/input/`](tests/input/) and compares the results with the expected
-outputs in [`tests/expected/`](tests/expected/), which were produced on an NVIDIA A100 GPU (ESM2 in float32):
+outputs in [`tests/expected/`](tests/expected/), which were produced on an NVIDIA A100 GPU: `4HHB_A/` and
+`dihydrofolate_reductases/` with ESM2 in fp16 (the default on GPUs), `4HHB_A_fp32/` and
+`dihydrofolate_reductases_fp32/` with ESM2 in fp32. The test uses the set that matches the precision of the run.
+The two inputs are:
 
 1. **structure path:** `4HHB.cif` (human haemoglobin, chain A);
 2. **sequence path:** `dihydrofolate_reductases.fasta` (5 dihydrofolate reductases).
@@ -115,7 +137,7 @@ GPU: at most 0.001 in our tests) and are accepted up to 0.01.
 consurf_ai/        Python package (model, ESM2 embedding, structure and sequence I/O, output files, command line)
 weights/           ConSurf-AI network weights + SHA256SUMS (checksum: sha256sum -c SHA256SUMS)
 colab/             Google Colab notebooks (structure, sequences)
-tests/             Reference test: input/, expected/ and run_tests.py
+tests/             Reference test: input/, expected/ (fp16 and *_fp32) and run_tests.py
 ```
 
 ## Citation

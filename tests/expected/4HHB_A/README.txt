@@ -2,7 +2,7 @@ ConSurf-AI results
 ==================
 
 Input:  file 4HHB.cif, chain A
-Date:   2026-11-15 08:53 UTC
+Date:   2026-12-16 09:52 UTC
 Model:  ConSurf-AI 1.0.0 (attention network on ESM2-3B embeddings)
 
 Files
